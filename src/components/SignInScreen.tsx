@@ -1,854 +1,205 @@
-﻿// signin form
-import React, { useState, useEffect } from 'react';
-import { NativeOnly } from './NativeOnly';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  ScrollView,
-  ActivityIndicator,
-  StyleSheet,
-} from 'react-native';
-import {
-  Shield,
-  Eye,
-  EyeOff,
-  Fingerprint,
-  Lock,
-  CheckCircle2,
-  Key,
-  ShieldCheck,
-  ArrowRight,
-  Sparkles,
-  User,
-} from 'lucide-react-native';
-import { signInWithEmailAndPassword } from 'firebase/auth';
-import { auth } from '../firebase';
-import { ratoDb } from '../services/ratoDb';
-import { securityService, BiometricStatus, SavedUserSession } from '../services/securityService';
-import { PinKeypadModal } from './PinKeypadModal';
+import { useState, type CSSProperties } from "react";
+import { ArrowUpRight, Eye, EyeOff, Lock, QrCode, Shield, ShieldCheck } from "lucide-react";
 
-interface SignInScreenProps {
-  onSignInSuccess: () => void;
-  onNavigateToSignUp: () => void;
-  onForgotPassword: (identifier?: string) => void;
-  initialEmail?: string;
-}
+/*
+ * Pure UI copy of the real web sign-in: app/src/components/AuthShell.tsx (left brand panel)
+ * + app/src/components/SignInScreen.tsx (the form). "Sign in" opens the wallet.
+ */
 
-export const SignInScreen: React.FC<SignInScreenProps> = ({
-  onSignInSuccess,
-  onNavigateToSignUp,
-  onForgotPassword,
-  initialEmail = '',
-}) => {
-  const [identifier, setIdentifier] = useState(initialEmail);
-  const [password, setPassword] = useState('');
+const BRAND_BACKGROUND =
+  "radial-gradient(640px 480px at 12% 8%, rgba(251,113,133,0.55), transparent 62%)," +
+  "radial-gradient(560px 560px at 92% 92%, rgba(251,146,60,0.42), transparent 60%)," +
+  "radial-gradient(420px 420px at 70% 30%, rgba(255,255,255,0.10), transparent 70%)," +
+  "linear-gradient(148deg, #2a0509 0%, #6b0f18 24%, #b91c1c 58%, #ef4444 100%)";
+const CARD_BACKGROUND = "linear-gradient(135deg, #180507 0%, #4a0a10 45%, #9f1d28 100%)";
+
+const features = [
+  { Icon: ArrowUpRight, title: "Send money", text: "to anyone by phone number or account ID" },
+  { Icon: QrCode, title: "Scan and pay", text: "a shop QR, or approve a website payment" },
+  { Icon: ShieldCheck, title: "Pay online", text: "with your Rato Pay debit card" },
+];
+
+export default function SignInScreen({ onEnter }: { onEnter: () => void }) {
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [isSigningIn, setIsSigningIn] = useState(false);
-  const [isAuthenticatingBio, setIsAuthenticatingBio] = useState(false);
-  const [bioSuccess, setBioSuccess] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [mpinSuccessMsg, setMpinSuccessMsg] = useState<string | null>(null);
-  const [bioStatus, setBioStatus] = useState<BiometricStatus | null>(null);
-  const [savedSession, setSavedSession] = useState<SavedUserSession | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
 
-  const [showMpinModal, setShowMpinModal] = useState(false);
-  const [mpinMode, setMpinMode] = useState<'verify' | 'setup'>('verify');
-
-  useEffect(() => {
-    (async () => {
-      const status = await securityService.checkBiometrics();
-      setBioStatus(status);
-      const session = await securityService.getSavedUserSession();
-      setSavedSession(session);
-      if (session?.email && !identifier) {
-        setIdentifier(session.email);
-      }
-    })();
-  }, []);
-
-  const handleFormSubmit = async () => {
-    if (!identifier.trim()) {
-      setErrorMsg('Please enter your email or phone number');
-      return;
-    }
-    if (!password.trim()) {
-      setErrorMsg('Please enter your password');
-      return;
-    }
-    setErrorMsg('');
-    setMpinSuccessMsg(null);
-    setIsSigningIn(true);
-    try {
-      const cred = await signInWithEmailAndPassword(auth, identifier.trim(), password);
-      const profile = await ratoDb.ensureUserProfile(
-        cred.user.uid,
-        cred.user.email || identifier,
-        cred.user.displayName,
-        cred.user.photoURL
-      );
-      await securityService.saveUserSession({
-        uid: cred.user.uid,
-        email: cred.user.email || identifier.trim(),
-        password: password,
-        displayName: `${profile.firstName} ${profile.lastName}`.trim() || undefined,
-        accountNumber: profile.accountNumber,
-      });
-      await securityService.saveCachedProfile(profile);
-      setIsSigningIn(false);
-      onSignInSuccess();
-    } catch (err: any) {
-      setIsSigningIn(false);
-      let msg = 'Invalid email or password';
-      if (err.code === 'auth/user-not-found') {
-        msg = 'No account found with this email. Please tap "Create account" below to register.';
-      } else if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
-        msg = 'Incorrect email or password. Please verify your credentials.';
-      } else if (err.code === 'auth/invalid-email') {
-        msg = 'Invalid email address format.';
-      } else if (err.code === 'auth/too-many-requests') {
-        msg = 'Too many failed login attempts. Please wait a moment and try again.';
-      }
-      setErrorMsg(msg);
-    }
-  };
-
-  const handleBiometricSignIn = async () => {
-    setErrorMsg('');
-    setMpinSuccessMsg(null);
-
-    const session = await securityService.getSavedUserSession();
-    if (!session || !session.email) {
-      setErrorMsg('No linked account found on this device. Please sign in with your email and password first to enable biometrics.');
-      return;
-    }
-
-    setIsAuthenticatingBio(true);
-
-    try {
-      const bioRes = await securityService.authenticateBiometrics(
-        `Sign in to Rato Pay as ${session.displayName || session.email}`
-      );
-
-      if (!bioRes.success) {
-        setIsAuthenticatingBio(false);
-        if (bioRes.error !== 'Authentication cancelled') {
-          setErrorMsg(bioRes.error || 'Biometric authentication failed. Please enter Bank MPIN.');
-          setMpinMode('verify');
-          setShowMpinModal(true);
-        }
-        return;
-      }
-
-      setBioSuccess(true);
-
-      const cred = await signInWithEmailAndPassword(auth, session.email, session.password || '');
-
-      const profile = await ratoDb.ensureUserProfile(
-        cred.user.uid,
-        cred.user.email || session.email,
-        session.displayName || 'User'
-      );
-
-      await securityService.saveCachedProfile(profile);
-
-      setIsAuthenticatingBio(false);
-      onSignInSuccess();
-    } catch (err: any) {
-      setIsAuthenticatingBio(false);
-      setBioSuccess(false);
-      let msg = err.message?.replace('Firebase: ', '') || 'Biometric sign-in failed';
-      if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
-        msg = 'Session expired or password changed. Please sign in with your password.';
-      }
-      setErrorMsg(msg);
-    }
-  };
-
-  const handleMpinSuccess = async () => {
-    setShowMpinModal(false);
-    if (mpinMode === 'setup') {
-      setMpinSuccessMsg('4-Digit Bank MPIN created successfully! You can now use it for instant login & transfers.');
-      return;
-    }
-
-    setIsSigningIn(true);
-    setErrorMsg('');
-    setMpinSuccessMsg(null);
-    try {
-      const session = await securityService.getSavedUserSession();
-      if (!session || !session.email) {
-        setIsSigningIn(false);
-        setErrorMsg('No linked account found on this device. Please sign in with your email and password first.');
-        return;
-      }
-
-      const cred = await signInWithEmailAndPassword(auth, session.email, session.password || '');
-
-      const profile = await ratoDb.ensureUserProfile(
-        cred.user.uid,
-        cred.user.email || session.email,
-        session.displayName || 'User'
-      );
-
-      await securityService.saveCachedProfile(profile);
-
-      setIsSigningIn(false);
-      onSignInSuccess();
-    } catch (err: any) {
-      setIsSigningIn(false);
-      let msg = err.message?.replace('Firebase: ', '') || 'Bank MPIN sign-in failed';
-      if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
-        msg = 'Session expired or password changed. Please sign in with your password.';
-      }
-      setErrorMsg(msg);
-    }
-  };
-
-  const handleOpenMpinLogin = async () => {
-    setErrorMsg('');
-    setMpinSuccessMsg(null);
-    const session = await securityService.getSavedUserSession();
-    if (!session || !session.email) {
-      setErrorMsg('No linked account found on this device. Please sign in with your email and password first.');
-      return;
-    }
-    setMpinMode('verify');
-    setShowMpinModal(true);
-  };
-
-  const handleOpenCreateMpin = async () => {
-    setErrorMsg('');
-    setMpinSuccessMsg(null);
-    const session = await securityService.getSavedUserSession();
-    if (!session || !session.email) {
-      setErrorMsg('Please sign in with your email and password first to set up your Bank MPIN.');
-      return;
-    }
-    setMpinMode('setup');
-    setShowMpinModal(true);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!identifier.trim()) return setErrorMsg("Please enter your email or phone number");
+    if (!password.trim()) return setErrorMsg("Please enter your password");
+    setErrorMsg("");
+    onEnter();
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer} keyboardShouldPersistTaps="handled">
-      <View style={styles.inner}>
-        {}
-        <View style={styles.iconContainer}>
-          <View style={styles.iconBox}>
-            <Shield size={28} color="#dc2626" strokeWidth={2.2} />
-          </View>
-        </View>
+    <div style={S.page}>
+      {/* ---------- AuthShell brand panel ---------- */}
+      <section className="wide-only" style={S.brandPanel}>
+        <div style={{ ...S.ring, width: 560, height: 560, right: -190, top: -170 }} />
+        <div style={{ ...S.ring, width: 360, height: 360, right: -80, top: -70, borderColor: "rgba(255,255,255,0.10)" }} />
 
-        {}
-        <View style={styles.headingContainer}>
-          <Text style={styles.heading}>Welcome back</Text>
-          <Text style={styles.subheading}>Sign in to access your Rato Pay account</Text>
-        </View>
+        <div style={S.brandTop}>
+          <div style={S.logo}>रु</div>
+          <span style={S.brandName}>Rato Pay</span>
+        </div>
 
-        {}
-        <View style={styles.tabContainer}>
-          <TouchableOpacity style={[styles.tab, styles.tabActive]} activeOpacity={1}>
-            <Text style={styles.tabActiveText}>Sign in</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.tab} onPress={onNavigateToSignUp} activeOpacity={0.7}>
-            <Text style={styles.tabInactiveText}>Create account</Text>
-          </TouchableOpacity>
-        </View>
+        <div style={{ display: "flex", flexDirection: "column", gap: 18, position: "relative" }}>
+          <h1 style={S.headline}>Your wallet and debit card, now on the web.</h1>
+          <p style={S.subhead}>
+            Send money, pay bills and approve website payments from any browser, with the same account you use on your phone.
+          </p>
 
-        {}
-        {savedSession ? (
-          <View style={styles.savedUserCard}>
-            <View style={styles.savedUserAvatar}>
-              <User size={18} color="#dc2626" />
-            </View>
-            <View style={styles.savedUserInfo}>
-              <Text style={styles.savedUserLabel}>ENROLLED ON THIS DEVICE</Text>
-              <Text style={styles.savedUserName}>{savedSession.displayName || 'Personal Account'}</Text>
-              <Text style={styles.savedUserEmail}>{savedSession.email}</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.switchAccountBtn}
-              onPress={async () => {
-                await securityService.clearUserSession();
-                await securityService.clearCachedProfile();
-                setSavedSession(null);
-                setIdentifier('');
-                setPassword('');
-              }}
-            >
-              <Text style={styles.switchAccountText}>Switch</Text>
-            </TouchableOpacity>
-          </View>
-        ) : null}
+          {/* A sample card, for illustration only */}
+          <div style={S.cardStage}>
+            <div style={S.sampleCard}>
+              <div style={S.sampleTop}>
+                <span style={S.sampleBrand}>RATO <span style={{ color: "#fff" }}>PAY</span></span>
+                <span style={S.samplePill}>TITANIUM</span>
+              </div>
+              <div style={S.sampleChip} />
+              <div style={S.sampleNumber}>{"••••  ••••  ••••  2026"}</div>
+              <div style={S.sampleBottom}>
+                <div>
+                  <div style={S.sampleLabel}>CARDHOLDER</div>
+                  <div style={S.sampleValue}>YOUR NAME</div>
+                </div>
+                <div>
+                  <div style={S.sampleLabel}>EXPIRES</div>
+                  <div style={S.sampleValue}>12/30</div>
+                </div>
+              </div>
+            </div>
+            <div style={S.glass}>Sample card</div>
+          </div>
+        </div>
 
-        {}
-        {errorMsg ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{errorMsg}</Text>
-          </View>
-        ) : null}
+        <div style={{ position: "relative" }}>
+          <div style={S.featureRow}>
+            {features.map(({ Icon, title, text }) => (
+              <div key={title} style={S.feature}>
+                <div style={S.featureIcon}><Icon size={17} color="#fff" /></div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={S.featureTitle}>{title}</div>
+                  <div style={S.featureSub}>{text}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p style={S.note}>A sandbox for learning how payments work. The money is not real.</p>
+        </div>
+      </section>
 
-        {}
-        {mpinSuccessMsg ? (
-          <View style={styles.successBox}>
-            <CheckCircle2 size={16} color="#16a34a" />
-            <Text style={styles.successText}>{mpinSuccessMsg}</Text>
-          </View>
-        ) : null}
+      {/* ---------- SignInScreen form ---------- */}
+      <section style={S.formPanel}>
+        <form onSubmit={submit} style={S.form} noValidate>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 20 }}>
+            <div style={S.iconBox}><Shield size={28} color="#dc2626" strokeWidth={2.2} /></div>
+          </div>
 
-        {}
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Email or Phone</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="name@example.com"
-            placeholderTextColor="#94a3b8"
-            value={identifier}
-            onChangeText={setIdentifier}
-            keyboardType="email-address"
-            autoCapitalize="none"
-          />
-        </View>
+          <div style={{ textAlign: "center", marginBottom: 24 }}>
+            <h2 style={S.heading}>Welcome back</h2>
+            <p style={S.subheading}>Sign in to access your Rato Pay account</p>
+          </div>
 
-        <View style={styles.fieldGroup}>
-          <View style={styles.labelRow}>
-            <Text style={styles.fieldLabel}>Password</Text>
-            <TouchableOpacity onPress={() => onForgotPassword(identifier.trim())}>
-              <Text style={styles.forgotText}>Forgot password?</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.passwordWrapper}>
-            <TextInput
-              style={styles.passwordInput}
-              placeholder="Enter your password"
-              placeholderTextColor="#94a3b8"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!showPassword}
-            />
-            <TouchableOpacity style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
-              {showPassword ? <EyeOff size={20} color="#dc2626" /> : <Eye size={20} color="#64748b" />}
-            </TouchableOpacity>
-          </View>
-        </View>
+          <div style={S.tabContainer}>
+            <button type="button" style={{ ...S.tab, borderBottom: "2px solid #dc2626", color: "#dc2626", fontWeight: 700 }}>Sign in</button>
+            <button type="button" style={{ ...S.tab, color: "#64748b", fontWeight: 500 }}>Create account</button>
+          </div>
 
-        {}
-        <TouchableOpacity
-          style={[styles.primaryBtn, isSigningIn && styles.btnDisabled]}
-          onPress={handleFormSubmit}
-          disabled={isSigningIn}
-          activeOpacity={0.9}
-        >
-          {isSigningIn ? (
-            <View style={styles.btnRow}>
-              <ActivityIndicator size="small" color="#ffffff" />
-              <Text style={styles.primaryBtnText}>Signing in...</Text>
-            </View>
-          ) : (
-            <Text style={styles.primaryBtnText}>Sign in with Password</Text>
-          )}
-        </TouchableOpacity>
+          {errorMsg && <div style={S.errorBox}>{errorMsg}</div>}
 
-        {}
-        <NativeOnly>
-        {}
-        <View style={styles.dividerRow}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>OR QUICK BANKING ACCESS</Text>
-          <View style={styles.dividerLine} />
-        </View>
+          <div style={{ marginBottom: 16 }}>
+            <label htmlFor="rp-id" style={S.fieldLabel}>Email or Phone</label>
+            <input id="rp-id" style={S.input} placeholder="name@example.com" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" />
+          </div>
 
-        {}
-        <View style={styles.quickSecurityRow}>
-          {}
-          <TouchableOpacity
-            style={styles.securityOptionBtn}
-            onPress={handleOpenMpinLogin}
-            activeOpacity={0.85}
-          >
-            <View style={styles.securityIconBoxRed}>
-              <Key size={18} color="#dc2626" />
-            </View>
-            <View style={styles.securityTextCol}>
-              <Text style={styles.securityBtnTitle}>Bank MPIN</Text>
-              <Text style={styles.securityBtnSub}>4-digit quick sign in</Text>
-            </View>
-          </TouchableOpacity>
+          <div style={{ marginBottom: 16 }}>
+            <div style={S.labelRow}>
+              <label htmlFor="rp-pw" style={{ ...S.fieldLabel, marginBottom: 0 }}>Password</label>
+              <button type="button" style={S.forgotText}>Forgot password?</button>
+            </div>
+            <div style={S.passwordWrapper}>
+              <input
+                id="rp-pw"
+                style={S.passwordInput}
+                placeholder="Enter your password"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+              <button type="button" style={S.eyeBtn} onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"}>
+                {showPassword ? <EyeOff size={20} color="#dc2626" /> : <Eye size={20} color="#64748b" />}
+              </button>
+            </div>
+          </div>
 
-          {}
-          <TouchableOpacity
-            style={styles.securityOptionBtn}
-            onPress={handleBiometricSignIn}
-            disabled={isAuthenticatingBio}
-            activeOpacity={0.85}
-          >
-            <View style={styles.securityIconBoxDark}>
-              {isAuthenticatingBio ? (
-                <ActivityIndicator size="small" color="#09090b" />
-              ) : bioSuccess ? (
-                <CheckCircle2 size={18} color="#16a34a" />
-              ) : (
-                <Fingerprint size={18} color="#09090b" />
-              )}
-            </View>
-            <View style={styles.securityTextCol}>
-              <Text style={styles.securityBtnTitle}>
-                {bioStatus?.biometricType === 'Face ID' ? 'Face ID' : 'Biometrics'}
-              </Text>
-              <Text style={styles.securityBtnSub}>1-tap instant unlock</Text>
-            </View>
-          </TouchableOpacity>
-        </View>
+          <button type="submit" style={S.primaryBtn}>Sign in with Password</button>
 
-        {}
-        <TouchableOpacity
-          style={styles.createMpinCard}
-          onPress={handleOpenCreateMpin}
-          activeOpacity={0.85}
-        >
-          <View style={styles.createMpinLeft}>
-            <View style={styles.shieldGreenCircle}>
-              <ShieldCheck size={18} color="#16a34a" />
-            </View>
-            <View style={styles.createMpinTextWrap}>
-              <Text style={styles.createMpinTitle}>Create / Set Bank MPIN</Text>
-              <Text style={styles.createMpinSub}>
-                Set 4-digit PIN for instant banking & transfers
-              </Text>
-            </View>
-          </View>
-          <ArrowRight size={16} color="#71717a" />
-        </TouchableOpacity>
-        </NativeOnly>
+          <div style={S.footerRow}>
+            <span style={{ fontSize: 13, color: "#64748b" }}>Don't have an account?</span>
+            <button type="button" style={S.signUpLink}>&nbsp;Create account</button>
+          </div>
 
-        {}
-        <View style={styles.footerRow}>
-          <Text style={styles.footerText}>Don't have an account?</Text>
-          <TouchableOpacity onPress={onNavigateToSignUp}>
-            <Text style={styles.signUpLink}> Create account</Text>
-          </TouchableOpacity>
-        </View>
-
-        {}
-        <View style={styles.trustNote}>
-          <Lock size={14} color="#94a3b8" />
-          <Text style={styles.trustText}>Protected with 256-bit encryption</Text>
-        </View>
-      </View>
-
-      {}
-      <PinKeypadModal
-        isOpen={showMpinModal}
-        onClose={() => setShowMpinModal(false)}
-        onSuccess={handleMpinSuccess}
-        mode={mpinMode}
-        title={mpinMode === 'setup' ? 'Create Bank MPIN' : 'Sign in with Bank MPIN'}
-        subtitle={
-          mpinMode === 'setup'
-            ? 'Set a 4-digit PIN for fast sign-in and transfer approval'
-            : `Enter 4-digit PIN for ${savedSession?.displayName || savedSession?.email || 'your account'}`
-        }
-        showBiometricOption={mpinMode === 'verify'}
-        onUseBiometric={async () => {
-          setShowMpinModal(false);
-          await handleBiometricSignIn();
-        }}
-      />
-    </ScrollView>
+          <div style={S.trustNote}>
+            <Lock size={14} color="#94a3b8" />
+            <span style={{ fontSize: 11, color: "#64748b" }}>Protected with 256-bit encryption</span>
+          </div>
+        </form>
+      </section>
+    </div>
   );
+}
+
+const S: Record<string, CSSProperties> = {
+  page: { display: "flex", minHeight: "100vh", background: "#fff" },
+
+  // AuthShell
+  brandPanel: { flex: 1.15, position: "relative", padding: "44px 56px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 32, overflow: "hidden", backgroundColor: "#7f1219", backgroundImage: BRAND_BACKGROUND },
+  ring: { position: "absolute", borderRadius: 999, border: "1px solid rgba(255,255,255,0.14)" },
+  brandTop: { display: "flex", alignItems: "center", gap: 12, position: "relative" },
+  logo: { width: 44, height: 44, borderRadius: 13, background: "rgba(255,255,255,0.18)", border: "1px solid rgba(255,255,255,0.25)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 22, fontWeight: 800 },
+  brandName: { color: "#fff", fontSize: 22, fontWeight: 800, letterSpacing: 0.3 },
+  headline: { color: "#fff", fontSize: 46, fontWeight: 800, lineHeight: "52px", letterSpacing: -1.2, maxWidth: 560, margin: 0 },
+  subhead: { color: "rgba(255,255,255,0.78)", fontSize: 17, lineHeight: "26px", maxWidth: 500 },
+  cardStage: { position: "relative", marginTop: 18, height: 230, display: "flex", alignItems: "center" },
+  sampleCard: { width: 370, height: 220, borderRadius: 22, padding: 22, display: "flex", flexDirection: "column", justifyContent: "space-between", border: "1px solid rgba(255,255,255,0.16)", backgroundColor: "#4a0a10", backgroundImage: CARD_BACKGROUND, boxShadow: "0 24px 40px rgba(0,0,0,0.45)", transform: "rotate(-5deg)" },
+  sampleTop: { display: "flex", justifyContent: "space-between", alignItems: "center" },
+  sampleBrand: { color: "#fca5a5", fontWeight: 800, letterSpacing: 1.4, fontSize: 14 },
+  samplePill: { background: "rgba(255,255,255,0.14)", borderRadius: 6, padding: "3px 8px", color: "#fff", fontSize: 10, fontWeight: 700, letterSpacing: 1 },
+  sampleChip: { width: 42, height: 32, borderRadius: 7, background: "rgba(255,255,255,0.28)", border: "1px solid rgba(255,255,255,0.35)" },
+  sampleNumber: { color: "#fff", fontSize: 20, fontWeight: 700, letterSpacing: 2 },
+  sampleBottom: { display: "flex", justifyContent: "space-between" },
+  sampleLabel: { color: "rgba(255,255,255,0.55)", fontSize: 9, fontWeight: 700, letterSpacing: 1 },
+  sampleValue: { color: "#fff", fontSize: 13, fontWeight: 700, marginTop: 2 },
+  glass: { position: "absolute", left: 330, bottom: 18, background: "rgba(255,255,255,0.16)", borderRadius: 999, border: "1px solid rgba(255,255,255,0.28)", padding: "7px 14px", color: "#fff", fontSize: 12, fontWeight: 700, backdropFilter: "blur(6px)" },
+  featureRow: { display: "flex", gap: 22 },
+  feature: { flex: 1, display: "flex", gap: 12, alignItems: "flex-start" },
+  featureIcon: { width: 36, height: 36, borderRadius: 11, background: "rgba(255,255,255,0.16)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  featureTitle: { color: "#fff", fontSize: 14, fontWeight: 700 },
+  featureSub: { color: "rgba(255,255,255,0.7)", fontSize: 12.5, lineHeight: "18px", marginTop: 2 },
+  note: { color: "rgba(255,255,255,0.55)", fontSize: 12.5, marginTop: 24 },
+
+  // formPanel + SignInScreen styles
+  formPanel: { flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "#fff", padding: "0 32px" },
+  form: { width: "100%", maxWidth: 500, padding: "48px 24px 28px" },
+  iconBox: { width: 48, height: 48, borderRadius: 12, background: "#fef2f2", border: "1px solid #fee2e2", display: "flex", alignItems: "center", justifyContent: "center" },
+  heading: { fontSize: 26, fontWeight: 700, color: "#0a0a0c", letterSpacing: -0.5, margin: 0 },
+  subheading: { fontSize: 14, color: "#64748b", marginTop: 6 },
+  tabContainer: { display: "flex", borderBottom: "1px solid #e4e4e7", marginBottom: 24 },
+  tab: { flex: 1, paddingBottom: 12, fontSize: 14, textAlign: "center", marginBottom: -1, borderBottom: "2px solid transparent" },
+  errorBox: { background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: 10, marginBottom: 16, color: "#dc2626", fontSize: 13, fontWeight: 600, textAlign: "center" },
+  fieldLabel: { display: "block", fontSize: 13, fontWeight: 600, color: "#09090b", marginBottom: 6 },
+  labelRow: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 },
+  forgotText: { fontSize: 12, color: "#dc2626", fontWeight: 600 },
+  input: { width: "100%", height: 44, padding: "0 14px", borderRadius: 8, border: "1px solid #e4e4e7", background: "#fafafa", color: "#09090b", fontSize: 14 },
+  passwordWrapper: { display: "flex", alignItems: "center", border: "1px solid #e4e4e7", background: "#fafafa", borderRadius: 8 },
+  passwordInput: { flex: 1, height: 44, padding: "0 14px", color: "#09090b", fontSize: 14, border: 0, background: "transparent" },
+  eyeBtn: { padding: "10px 12px", display: "flex" },
+  primaryBtn: { width: "100%", height: 48, background: "#dc2626", borderRadius: 8, marginTop: 8, color: "#fff", fontSize: 14, fontWeight: 700, boxShadow: "0 2px 4px rgba(220,38,38,0.2)" },
+  footerRow: { display: "flex", justifyContent: "center", alignItems: "center", marginTop: 20 },
+  signUpLink: { fontSize: 13, fontWeight: 600, color: "#dc2626" },
+  trustNote: { display: "flex", alignItems: "center", justifyContent: "center", gap: 6, marginTop: 24 },
 };
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#ffffff',
-  },
-  contentContainer: {
-    paddingHorizontal: 24,
-    paddingTop: 48,
-    paddingBottom: 28,
-  },
-  inner: {
-    width: '100%',
-  },
-  iconContainer: {
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  iconBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: '#fef2f2',
-    borderWidth: 1,
-    borderColor: '#fee2e2',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headingContainer: {
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  heading: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#0a0a0c',
-    letterSpacing: -0.5,
-  },
-  subheading: {
-    fontSize: 14,
-    color: '#64748b',
-    marginTop: 6,
-  },
-  tabContainer: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e4e4e7',
-    marginBottom: 24,
-  },
-  tab: {
-    flex: 1,
-    paddingBottom: 12,
-    alignItems: 'center',
-  },
-  tabActive: {
-    borderBottomWidth: 2,
-    borderBottomColor: '#dc2626',
-  },
-  tabActiveText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#dc2626',
-  },
-  tabInactiveText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#64748b',
-  },
-  errorBox: {
-    backgroundColor: '#fef2f2',
-    borderWidth: 1,
-    borderColor: '#fecaca',
-    borderRadius: 8,
-    padding: 10,
-    marginBottom: 16,
-  },
-  errorText: {
-    color: '#dc2626',
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  fieldGroup: {
-    marginBottom: 16,
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#09090b',
-    marginBottom: 6,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  forgotText: {
-    fontSize: 12,
-    color: '#dc2626',
-    fontWeight: '600',
-  },
-  input: {
-    width: '100%',
-    height: 44,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#e4e4e7',
-    backgroundColor: '#fafafa',
-    color: '#09090b',
-    fontSize: 14,
-  },
-  passwordWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#e4e4e7',
-    backgroundColor: '#fafafa',
-    borderRadius: 8,
-  },
-  passwordInput: {
-    flex: 1,
-    height: 44,
-    paddingHorizontal: 14,
-    color: '#09090b',
-    fontSize: 14,
-  },
-  eyeBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  primaryBtn: {
-    height: 48,
-    backgroundColor: '#dc2626',
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 8,
-    shadowColor: '#dc2626',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  btnDisabled: {
-    opacity: 0.8,
-  },
-  btnRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  primaryBtnText: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-
-  bioBtn: {
-    height: 44,
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#e4e4e7',
-    borderRadius: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  bioBtnText: {
-    color: '#0a0a0c',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  bioSuccessText: {
-    color: '#059669',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  bioAuthenticatingText: {
-    color: '#dc2626',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  savedUserCard: {
-    backgroundColor: '#fff1f2',
-    borderWidth: 1,
-    borderColor: '#fecdd3',
-    borderRadius: 12,
-    padding: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-    gap: 10,
-  },
-  savedUserAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#ffe4e6',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  savedUserInfo: {
-    flex: 1,
-  },
-  savedUserLabel: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#e11d48',
-    letterSpacing: 0.5,
-    marginBottom: 2,
-  },
-  savedUserName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#881337',
-  },
-  savedUserEmail: {
-    fontSize: 11,
-    color: '#9f1239',
-  },
-  switchAccountBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#fecdd3',
-  },
-  switchAccountText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#e11d48',
-  },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 20,
-  },
-  footerText: {
-    fontSize: 13,
-    color: '#64748b',
-  },
-  signUpLink: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#dc2626',
-  },
-  trustNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 24,
-  },
-  trustText: {
-    fontSize: 11,
-    color: '#64748b',
-  },
-  successBox: {
-    backgroundColor: '#f0fdf4',
-    borderWidth: 1,
-    borderColor: '#bbf7d0',
-    borderRadius: 8,
-    padding: 10,
-    marginBottom: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  successText: {
-    color: '#16a34a',
-    fontSize: 12,
-    fontWeight: '600',
-    flex: 1,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 18,
-    gap: 10,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#e4e4e7',
-  },
-  dividerText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#71717a',
-    letterSpacing: 0.8,
-  },
-  quickSecurityRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 12,
-  },
-  securityOptionBtn: {
-    flex: 1,
-    height: 56,
-    backgroundColor: '#ffffff',
-    borderWidth: 1.5,
-    borderColor: '#e4e4e7',
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    gap: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  securityIconBoxRed: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#fef2f2',
-    borderWidth: 1,
-    borderColor: '#fee2e2',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  securityIconBoxDark: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#f4f4f5',
-    borderWidth: 1,
-    borderColor: '#e4e4e7',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  securityTextCol: {
-    flex: 1,
-  },
-  securityBtnTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#09090b',
-  },
-  securityBtnSub: {
-    fontSize: 10,
-    color: '#71717a',
-    marginTop: 1,
-  },
-  createMpinCard: {
-    backgroundColor: '#f8fafc',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  createMpinLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  shieldGreenCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#f0fdf4',
-    borderWidth: 1,
-    borderColor: '#dcfce7',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  createMpinTextWrap: {
-    flex: 1,
-  },
-  createMpinTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0f172a',
-  },
-  createMpinSub: {
-    fontSize: 10,
-    color: '#64748b',
-    marginTop: 1,
-  },
-});
-
