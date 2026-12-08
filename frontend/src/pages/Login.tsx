@@ -1,11 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { ArrowRight, Lock, Mail } from "lucide-react";
 
-/*
- * Pure UI copy of das/src/routes/login.tsx (the developer dashboard sign-in), with the colours from
- * das/src/styles.css: primary #176B45, primary-dark #0F5135, background #FAFBF7. No Firebase.
- */
-
 const SLOGAN_NE = "सिक्दै, सिकाउँदै अनि अगाडि बढ्दै";
 const SLOGAN_EN = "Learning, teaching and moving forward";
 
@@ -22,7 +17,7 @@ export default function Login() {
 
   return (
     <div className="das" style={S.page}>
-      {/* Left: branding (lg and up, like the real page) */}
+      {/* branding panel */}
       <section className="wide-only" style={S.left}>
         <div className="dhaka" style={{ right: -64, top: -64, width: 288, height: 288, opacity: 0.15 * 0.06 }} />
         <div className="dhaka" style={{ left: -80, bottom: -80, width: 384, height: 384, opacity: 0.1 * 0.06 }} />

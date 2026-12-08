@@ -1,10 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { ArrowUpRight, Eye, EyeOff, Lock, QrCode, Shield, ShieldCheck } from "lucide-react";
-
-/*
- * Pure UI copy of the real web sign-in: app/src/components/AuthShell.tsx (left brand panel)
- * + app/src/components/SignInScreen.tsx (the form). "Sign in" opens the wallet.
- */
+import { loginAccount, registerAccount } from "../api";
 
 const BRAND_BACKGROUND =
   "radial-gradient(640px 480px at 12% 8%, rgba(251,113,133,0.55), transparent 62%)," +
@@ -14,28 +10,62 @@ const BRAND_BACKGROUND =
 const CARD_BACKGROUND = "linear-gradient(135deg, #180507 0%, #4a0a10 45%, #9f1d28 100%)";
 
 const features = [
-  { Icon: ArrowUpRight, title: "Send money", text: "to anyone by phone number or account ID" },
+  { Icon: ArrowUpRight, title: "Send money", text: "to anyone by email or account ID" },
   { Icon: QrCode, title: "Scan and pay", text: "a shop QR, or approve a website payment" },
   { Icon: ShieldCheck, title: "Pay online", text: "with your Rato Pay debit card" },
 ];
 
 export default function SignInScreen({ onEnter }: { onEnter: () => void }) {
-  const [identifier, setIdentifier] = useState("");
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!identifier.trim()) return setErrorMsg("Please enter your email or phone number");
-    if (!password.trim()) return setErrorMsg("Please enter your password");
+  const switchMode = (next: "signin" | "signup") => {
+    setMode(next);
     setErrorMsg("");
-    onEnter();
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+
+    if (mode === "signup" && (!firstName.trim() || !lastName.trim())) {
+      return setErrorMsg("Please enter your first and last name");
+    }
+    if (!email.trim() || !email.includes("@")) {
+      return setErrorMsg("Please enter a valid email address");
+    }
+    if (password.length < 6) {
+      return setErrorMsg("Password must be at least 6 characters");
+    }
+
+    setLoading(true);
+    try {
+      if (mode === "signin") {
+        await loginAccount(email.trim(), password);
+      } else {
+        await registerAccount({
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          email: email.trim(),
+          password,
+        });
+      }
+      onEnter();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Authentication failed");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div style={S.page}>
-      {/* ---------- AuthShell brand panel ---------- */}
       <section className="wide-only" style={S.brandPanel}>
         <div style={{ ...S.ring, width: 560, height: 560, right: -190, top: -170 }} />
         <div style={{ ...S.ring, width: 360, height: 360, right: -80, top: -70, borderColor: "rgba(255,255,255,0.10)" }} />
@@ -51,7 +81,6 @@ export default function SignInScreen({ onEnter }: { onEnter: () => void }) {
             Send money, pay bills and approve website payments from any browser, with the same account you use on your phone.
           </p>
 
-          {/* A sample card, for illustration only */}
           <div style={S.cardStage}>
             <div style={S.sampleCard}>
               <div style={S.sampleTop}>
@@ -59,7 +88,7 @@ export default function SignInScreen({ onEnter }: { onEnter: () => void }) {
                 <span style={S.samplePill}>TITANIUM</span>
               </div>
               <div style={S.sampleChip} />
-              <div style={S.sampleNumber}>{"••••  ••••  ••••  2026"}</div>
+              <div style={S.sampleNumber}>{"••••\u00A0\u00A0••••\u00A0\u00A0••••\u00A0\u00A02026"}</div>
               <div style={S.sampleBottom}>
                 <div>
                   <div style={S.sampleLabel}>CARDHOLDER</div>
@@ -91,7 +120,6 @@ export default function SignInScreen({ onEnter }: { onEnter: () => void }) {
         </div>
       </section>
 
-      {/* ---------- SignInScreen form ---------- */}
       <section style={S.formPanel}>
         <form onSubmit={submit} style={S.form} noValidate>
           <div style={{ display: "flex", justifyContent: "center", marginBottom: 20 }}>
@@ -99,36 +127,82 @@ export default function SignInScreen({ onEnter }: { onEnter: () => void }) {
           </div>
 
           <div style={{ textAlign: "center", marginBottom: 24 }}>
-            <h2 style={S.heading}>Welcome back</h2>
-            <p style={S.subheading}>Sign in to access your Rato Pay account</p>
+            <h2 style={S.heading}>{mode === "signin" ? "Welcome back" : "Create your account"}</h2>
+            <p style={S.subheading}>
+              {mode === "signin"
+                ? "Sign in to access your Rato Pay account"
+                : "Open a local RatoPay sandbox wallet"}
+            </p>
           </div>
 
           <div style={S.tabContainer}>
-            <button type="button" style={{ ...S.tab, borderBottom: "2px solid #dc2626", color: "#dc2626", fontWeight: 700 }}>Sign in</button>
-            <button type="button" style={{ ...S.tab, color: "#64748b", fontWeight: 500 }}>Create account</button>
+            <button
+              type="button"
+              onClick={() => switchMode("signin")}
+              style={{
+                ...S.tab,
+                borderBottom: mode === "signin" ? "2px solid #dc2626" : "2px solid transparent",
+                color: mode === "signin" ? "#dc2626" : "#64748b",
+                fontWeight: mode === "signin" ? 700 : 500,
+              }}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode("signup")}
+              style={{
+                ...S.tab,
+                borderBottom: mode === "signup" ? "2px solid #dc2626" : "2px solid transparent",
+                color: mode === "signup" ? "#dc2626" : "#64748b",
+                fontWeight: mode === "signup" ? 700 : 500,
+              }}
+            >
+              Create account
+            </button>
           </div>
 
           {errorMsg && <div style={S.errorBox}>{errorMsg}</div>}
 
+          {mode === "signup" && (
+            <div style={{ display: "flex", gap: 12, marginBottom: 16 }}>
+              <div style={{ flex: 1 }}>
+                <label htmlFor="rp-fn" style={S.fieldLabel}>First name</label>
+                <input id="rp-fn" style={S.input} placeholder="Bibek" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label htmlFor="rp-ln" style={S.fieldLabel}>Last name</label>
+                <input id="rp-ln" style={S.input} placeholder="Parajuli" value={lastName} onChange={(e) => setLastName(e.target.value)} />
+              </div>
+            </div>
+          )}
+
           <div style={{ marginBottom: 16 }}>
-            <label htmlFor="rp-id" style={S.fieldLabel}>Email or Phone</label>
-            <input id="rp-id" style={S.input} placeholder="name@example.com" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" />
+            <label htmlFor="rp-id" style={S.fieldLabel}>Email</label>
+            <input
+              id="rp-id"
+              type="email"
+              style={S.input}
+              placeholder="bibek@ratopay.pay"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+            />
           </div>
 
           <div style={{ marginBottom: 16 }}>
             <div style={S.labelRow}>
               <label htmlFor="rp-pw" style={{ ...S.fieldLabel, marginBottom: 0 }}>Password</label>
-              <button type="button" style={S.forgotText}>Forgot password?</button>
             </div>
             <div style={S.passwordWrapper}>
               <input
                 id="rp-pw"
                 style={S.passwordInput}
-                placeholder="Enter your password"
+                placeholder={mode === "signin" ? "Enter your password" : "At least 6 characters"}
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
+                autoComplete={mode === "signin" ? "current-password" : "new-password"}
               />
               <button type="button" style={S.eyeBtn} onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"}>
                 {showPassword ? <EyeOff size={20} color="#dc2626" /> : <Eye size={20} color="#64748b" />}
@@ -136,16 +210,22 @@ export default function SignInScreen({ onEnter }: { onEnter: () => void }) {
             </div>
           </div>
 
-          <button type="submit" style={S.primaryBtn}>Sign in with Password</button>
+          <button type="submit" disabled={loading} style={S.primaryBtn}>
+            {loading ? "Please wait..." : mode === "signin" ? "Sign in with Password" : "Create Account"}
+          </button>
 
           <div style={S.footerRow}>
-            <span style={{ fontSize: 13, color: "#64748b" }}>Don't have an account?</span>
-            <button type="button" style={S.signUpLink}>&nbsp;Create account</button>
+            <span style={{ fontSize: 13, color: "#64748b" }}>
+              {mode === "signin" ? "Don't have an account?" : "Already have an account?"}
+            </span>
+            <button type="button" style={S.signUpLink} onClick={() => switchMode(mode === "signin" ? "signup" : "signin")}>
+              &nbsp;{mode === "signin" ? "Create account" : "Sign in"}
+            </button>
           </div>
 
           <div style={S.trustNote}>
             <Lock size={14} color="#94a3b8" />
-            <span style={{ fontSize: 11, color: "#64748b" }}>Protected with 256-bit encryption</span>
+            <span style={{ fontSize: 11, color: "#64748b" }}>Rato Pay Sandbox</span>
           </div>
         </form>
       </section>
@@ -155,8 +235,6 @@ export default function SignInScreen({ onEnter }: { onEnter: () => void }) {
 
 const S: Record<string, CSSProperties> = {
   page: { display: "flex", minHeight: "100vh", background: "#fff" },
-
-  // AuthShell
   brandPanel: { flex: 1.15, position: "relative", padding: "44px 56px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 32, overflow: "hidden", backgroundColor: "#7f1219", backgroundImage: BRAND_BACKGROUND },
   ring: { position: "absolute", borderRadius: 999, border: "1px solid rgba(255,255,255,0.14)" },
   brandTop: { display: "flex", alignItems: "center", gap: 12, position: "relative" },
@@ -181,8 +259,6 @@ const S: Record<string, CSSProperties> = {
   featureTitle: { color: "#fff", fontSize: 14, fontWeight: 700 },
   featureSub: { color: "rgba(255,255,255,0.7)", fontSize: 12.5, lineHeight: "18px", marginTop: 2 },
   note: { color: "rgba(255,255,255,0.55)", fontSize: 12.5, marginTop: 24 },
-
-  // formPanel + SignInScreen styles
   formPanel: { flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "#fff", padding: "0 32px" },
   form: { width: "100%", maxWidth: 500, padding: "48px 24px 28px" },
   iconBox: { width: 48, height: 48, borderRadius: 12, background: "#fef2f2", border: "1px solid #fee2e2", display: "flex", alignItems: "center", justifyContent: "center" },
@@ -193,7 +269,6 @@ const S: Record<string, CSSProperties> = {
   errorBox: { background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: 10, marginBottom: 16, color: "#dc2626", fontSize: 13, fontWeight: 600, textAlign: "center" },
   fieldLabel: { display: "block", fontSize: 13, fontWeight: 600, color: "#09090b", marginBottom: 6 },
   labelRow: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 },
-  forgotText: { fontSize: 12, color: "#dc2626", fontWeight: 600 },
   input: { width: "100%", height: 44, padding: "0 14px", borderRadius: 8, border: "1px solid #e4e4e7", background: "#fafafa", color: "#09090b", fontSize: 14 },
   passwordWrapper: { display: "flex", alignItems: "center", border: "1px solid #e4e4e7", background: "#fafafa", borderRadius: 8 },
   passwordInput: { flex: 1, height: 44, padding: "0 14px", color: "#09090b", fontSize: 14, border: 0, background: "transparent" },

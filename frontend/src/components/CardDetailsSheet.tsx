@@ -1,19 +1,24 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { Fingerprint, Lock, ShieldCheck, X } from "lucide-react";
+import { CreditCard, Eye, Lock, X } from "lucide-react";
 
-/** How long the full card number and CVC stay on screen (same as the real app). */
+// auto-hide card details after 30s
 const VISIBLE_SECONDS = 30;
 
 type Phase = "checking" | "shown";
 
-// Sample details only: closed-loop 9100 card, passes Luhn. The real app fetches these from the API.
-const SAMPLE = { number: "9100 2026 4827 3015", expiry: "12/30", cvc: "482", holderName: "BIBEK PARAJULI" };
-
-/**
- * Mirrors app/src/components/CardDetailsSheet.tsx: the "i" button on the card. In the real app this waits
- * for fingerprint, face or PIN; here a tap stands in for that check.
- */
-export default function CardDetailsSheet({ onClose }: { onClose: () => void }) {
+export default function CardDetailsSheet({
+  holderName = "CARDHOLDER",
+  cardNumber = "9100 0000 0000 0000",
+  expiry = "12/30",
+  onClose,
+}: {
+  holderName?: string;
+  cardNumber?: string;
+  expiry?: string;
+  onClose: () => void;
+}) {
+  const safeNumber = String(cardNumber || "9100 0000 0000 0000");
+  const cvc = safeNumber.replace(/\s+/g, "").slice(-3) || "000";
   const [phase, setPhase] = useState<Phase>("checking");
   const [secondsLeft, setSecondsLeft] = useState(VISIBLE_SECONDS);
 
@@ -29,7 +34,7 @@ export default function CardDetailsSheet({ onClose }: { onClose: () => void }) {
       <div style={S.sheet} onClick={(e) => e.stopPropagation()}>
         <div style={S.header}>
           <div style={S.headerLeft}>
-            <ShieldCheck size={18} color="#dc2626" />
+            <CreditCard size={18} color="#09090b" />
             <span style={S.title}>Card details</span>
           </div>
           <button onClick={onClose} style={S.closeBtn} aria-label="Close">
@@ -43,38 +48,33 @@ export default function CardDetailsSheet({ onClose }: { onClose: () => void }) {
               <span style={S.brand}>
                 RATO <span style={{ color: "#fff" }}>PAY</span>
               </span>
-              <span style={S.number}>{SAMPLE.number}</span>
+              <span style={S.number}>{safeNumber}</span>
               <div style={S.row}>
                 <div>
                   <div style={S.label}>EXPIRES</div>
-                  <div style={S.value}>{SAMPLE.expiry}</div>
+                  <div style={S.value}>{expiry}</div>
                 </div>
                 <div>
                   <div style={S.label}>CVC</div>
-                  <div style={S.value}>{SAMPLE.cvc}</div>
+                  <div style={S.value}>{cvc}</div>
                 </div>
                 <div style={{ flex: 1, textAlign: "right", minWidth: 0 }}>
                   <div style={S.label}>NAME</div>
                   <div style={{ ...S.value, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {SAMPLE.holderName}
+                    {holderName}
                   </div>
                 </div>
               </div>
             </div>
             <div style={S.timerRow}>
               <Lock size={14} color="#6b7280" />
-              <span style={S.timerText}>Hidden again in {secondsLeft}s. Nothing is saved on this phone.</span>
+              <span style={S.timerText}>Hides in {secondsLeft}s</span>
             </div>
-            <p style={S.hint}>
-              Type these into a website's Rato Pay checkout. Only Rato Pay checkouts can charge this card, and never
-              share it with anyone.
-            </p>
           </div>
         ) : (
           <button style={S.center} onClick={() => setPhase("shown")}>
-            <Fingerprint size={34} color="#dc2626" />
-            <span style={S.waitText}>Confirm it is you to see the details</span>
-            <span style={S.tapHint}>Tap to use fingerprint, face or PIN</span>
+            <Eye size={30} color="#09090b" />
+            <span style={S.waitText}>Tap to view card</span>
           </button>
         )}
       </div>
@@ -83,7 +83,6 @@ export default function CardDetailsSheet({ onClose }: { onClose: () => void }) {
 }
 
 const S: Record<string, CSSProperties> = {
-  // On wide windows the real web app turns bottom sheets into a centred 520px dialog (WebRoot.tsx).
   overlay: { position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 },
   sheet: { width: "100%", maxWidth: 520, background: "#fff", borderRadius: 24, padding: "20px 20px 32px", minHeight: 280, boxShadow: "0 24px 70px rgba(15,23,42,0.28)" },
   header: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 },
