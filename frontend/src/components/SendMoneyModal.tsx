@@ -1,12 +1,15 @@
-import { useState, type CSSProperties } from "react";
-import { ArrowUpRight, CheckCircle2, Search, X } from "lucide-react";
+import { useState } from "react";
+import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ArrowUpRight, CheckCircle2, Search, X } from "lucide-react-native";
 import { lookupRecipient, sendMoney, type WalletTx, type WalletUser } from "../api";
 
 export default function SendMoneyModal({
+  visible,
   balance,
   onClose,
   onSuccess,
 }: {
+  visible: boolean;
   balance: number;
   onClose: () => void;
   onSuccess: (user: WalletUser, transactions: WalletTx[], message: string) => void;
@@ -19,34 +22,46 @@ export default function SendMoneyModal({
   const [checking, setChecking] = useState(false);
   const [sending, setSending] = useState(false);
 
+  const resetAndClose = () => {
+    setError("");
+    setVerified(null);
+    setRecipient("");
+    setAmount("");
+    setNote("");
+    onClose();
+  };
+
   const handleLookup = async () => {
     setError("");
     setVerified(null);
-    if (!recipient.trim()) return setError("Enter a recipient email or account number first");
+    if (!recipient.trim()) return setError("Enter a recipient email or account number");
     setChecking(true);
     try {
       const data = await lookupRecipient(recipient.trim());
       setVerified(data.recipient);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not find recipient");
+      setError(err instanceof Error ? err.message : "Account not found");
     } finally {
       setChecking(false);
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
     setError("");
     const num = Number(amount);
-    if (!recipient.trim()) return setError("Please enter a recipient email or account number");
-    if (!Number.isFinite(num) || num <= 0) return setError("Please enter a valid amount");
-    if (num > balance) return setError("Amount exceeds your available balance");
+    if (!recipient.trim()) return setError("Enter a recipient email or account number");
+    if (!Number.isFinite(num) || num <= 0) return setError("Enter a valid amount");
+    if (num > balance) return setError("Insufficient balance");
 
     setSending(true);
     try {
       const res = await sendMoney({ recipient: recipient.trim(), amount: num, note: note.trim() });
-      onSuccess(res.user, res.transactions, `Sent Rs. ${res.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })} to ${res.sentTo}`);
-      onClose();
+      onSuccess(
+        res.user,
+        res.transactions,
+        `Sent Rs. ${res.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })} to ${res.sentTo}`
+      );
+      resetAndClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Transfer failed");
     } finally {
@@ -55,103 +70,114 @@ export default function SendMoneyModal({
   };
 
   return (
-    <div style={S.backdrop} onClick={onClose}>
-      <div style={S.modal} onClick={(e) => e.stopPropagation()}>
-        <div style={S.header}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={S.iconCircle}><ArrowUpRight size={18} color="#dc2626" /></div>
-            <div>
-              <h3 style={S.title}>Send money</h3>
-              <p style={S.subtitle}>
-                Available: Rs. {balance.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </p>
-            </div>
-          </div>
-          <button type="button" onClick={onClose} style={S.closeBtn} aria-label="Close">
-            <X size={18} color="#52525b" />
-          </button>
-        </div>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={resetAndClose}>
+      <Pressable style={S.overlay} onPress={resetAndClose}>
+        <Pressable style={S.modal} onPress={(e) => e.stopPropagation()}>
+          <View style={S.header}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <View style={S.iconCircle}>
+                <ArrowUpRight size={18} color="#dc2626" />
+              </View>
+              <View>
+                <Text style={S.title}>Send money</Text>
+                <Text style={S.subtitle}>
+                  Available: Rs. {balance.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </Text>
+              </View>
+            </View>
+            <Pressable onPress={resetAndClose} style={S.closeBtn}>
+              <X size={18} color="#52525b" />
+            </Pressable>
+          </View>
 
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {error && <div style={S.errorBox}>{error}</div>}
+          {error ? <Text style={S.errorBox}>{error}</Text> : null}
 
-          <div>
-            <label htmlFor="sm-recipient" style={S.label}>Recipient email or account number</label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                id="sm-recipient"
-                style={{ ...S.input, flex: 1 }}
-                placeholder="Email or account number"
-                value={recipient}
-                onChange={(e) => {
-                  setRecipient(e.target.value);
-                  setVerified(null);
-                }}
+          <View style={{ gap: 14 }}>
+            <View>
+              <Text style={S.label}>Recipient email or account</Text>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <TextInput
+                  style={[S.input, { flex: 1 }]}
+                  placeholder="Email or account number"
+                  placeholderTextColor="#a1a1aa"
+                  autoCapitalize="none"
+                  value={recipient}
+                  onChangeText={(v) => {
+                    setRecipient(v);
+                    setVerified(null);
+                  }}
+                />
+                <Pressable onPress={handleLookup} disabled={checking} style={S.checkBtn}>
+                  <Search size={14} color="#27272a" />
+                  <Text style={S.checkText}>{checking ? "..." : "Check"}</Text>
+                </Pressable>
+              </View>
+              {verified && (
+                <View style={S.verifiedBox}>
+                  <CheckCircle2 size={15} color="#059669" />
+                  <Text style={S.verifiedText}>
+                    {verified.name} ({verified.accountNumber})
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <View>
+              <Text style={S.label}>Amount (Rs.)</Text>
+              <TextInput
+                style={S.input}
+                placeholder="500"
+                placeholderTextColor="#a1a1aa"
+                keyboardType="decimal-pad"
+                value={amount}
+                onChangeText={setAmount}
               />
-              <button type="button" onClick={handleLookup} disabled={checking} style={S.checkBtn}>
-                <Search size={14} />
-                <span>{checking ? "..." : "Check"}</span>
-              </button>
-            </div>
-            {verified && (
-              <div style={S.verifiedBox}>
-                <CheckCircle2 size={15} color="#059669" />
-                <span><strong>{verified.name}</strong> ({verified.accountNumber})</span>
-              </div>
-            )}
-          </div>
+            </View>
 
-          <div>
-            <label htmlFor="sm-amount" style={S.label}>Amount (Rs.)</label>
-            <input
-              id="sm-amount"
-              type="number"
-              step="0.01"
-              min="1"
-              style={S.input}
-              placeholder="500"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-            />
-          </div>
+            <View>
+              <Text style={S.label}>Note (optional)</Text>
+              <TextInput
+                style={S.input}
+                placeholder="Coffee, books..."
+                placeholderTextColor="#a1a1aa"
+                value={note}
+                onChangeText={setNote}
+              />
+            </View>
 
-          <div>
-            <label htmlFor="sm-note" style={S.label}>Note (optional)</label>
-            <input
-              id="sm-note"
-              style={S.input}
-              placeholder="Lunch, rent, books..."
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
-
-          <div style={S.actions}>
-            <button type="button" onClick={onClose} style={S.cancelBtn}>Cancel</button>
-            <button type="submit" disabled={sending} style={S.submitBtn}>
-              {sending ? "Sending..." : "Send money"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            <View style={S.actions}>
+              <Pressable onPress={resetAndClose} style={S.cancelBtn}>
+                <Text style={S.cancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable onPress={handleSubmit} disabled={sending} style={S.submitBtn}>
+                <Text style={S.submitText}>{sending ? "Sending..." : "Send money"}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
   );
 }
 
-const S: Record<string, CSSProperties> = {
-  backdrop: { position: "fixed", inset: 0, background: "rgba(9,9,11,0.52)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 50 },
-  modal: { width: "100%", maxWidth: 440, background: "#fff", borderRadius: 20, padding: 24, boxShadow: "0 24px 48px rgba(0,0,0,0.22)", border: "1px solid #e5e7eb" },
-  header: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 },
-  iconCircle: { width: 38, height: 38, borderRadius: 12, background: "#fef2f2", border: "1px solid #fee2e2", display: "flex", alignItems: "center", justifyContent: "center" },
-  title: { margin: 0, fontSize: 17, fontWeight: 800, color: "#09090b" },
-  subtitle: { margin: "2px 0 0", fontSize: 12.5, color: "#71717a" },
-  closeBtn: { width: 32, height: 32, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", background: "#f4f4f5" },
-  errorBox: { background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "10px 12px", color: "#dc2626", fontSize: 13, fontWeight: 600 },
-  label: { display: "block", fontSize: 13, fontWeight: 600, color: "#09090b", marginBottom: 6 },
-  input: { width: "100%", height: 42, padding: "0 12px", borderRadius: 10, border: "1px solid #e4e4e7", background: "#fafafa", color: "#09090b", fontSize: 14 },
-  checkBtn: { display: "flex", alignItems: "center", gap: 6, padding: "0 14px", height: 42, borderRadius: 10, border: "1px solid #e4e4e7", background: "#fff", fontSize: 13, fontWeight: 700, color: "#27272a" },
-  verifiedBox: { display: "flex", alignItems: "center", gap: 7, marginTop: 8, padding: "8px 10px", borderRadius: 8, background: "#ecfdf5", border: "1px solid #a7f3d0", color: "#065f46", fontSize: 12.5 },
-  actions: { display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 8 },
-  cancelBtn: { height: 42, padding: "0 16px", borderRadius: 10, background: "#f4f4f5", color: "#27272a", fontSize: 13.5, fontWeight: 700 },
-  submitBtn: { height: 42, padding: "0 20px", borderRadius: 10, background: "#dc2626", color: "#fff", fontSize: 13.5, fontWeight: 700 },
-};
+const S = StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: "rgba(9,9,11,0.52)", justifyContent: "center", alignItems: "center", padding: 20 },
+  modal: { width: "100%", maxWidth: 440, backgroundColor: "#fff", borderRadius: 20, padding: 22 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
+  iconCircle: { width: 38, height: 38, borderRadius: 12, backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fee2e2", alignItems: "center", justifyContent: "center" },
+  title: { fontSize: 17, fontWeight: "800", color: "#09090b" },
+  subtitle: { fontSize: 12, color: "#71717a", marginTop: 2 },
+  closeBtn: { width: 32, height: 32, borderRadius: 8, backgroundColor: "#f4f4f5", alignItems: "center", justifyContent: "center" },
+  errorBox: { backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fecaca", borderRadius: 10, padding: 10, color: "#dc2626", fontSize: 13, fontWeight: "600", marginBottom: 12 },
+  label: { fontSize: 13, fontWeight: "600", color: "#09090b", marginBottom: 6 },
+  input: { height: 44, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: "#e4e4e7", backgroundColor: "#fafafa", color: "#09090b", fontSize: 14 },
+  checkBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, height: 44, borderRadius: 10, borderWidth: 1, borderColor: "#e4e4e7", backgroundColor: "#fff" },
+  checkText: { fontSize: 13, fontWeight: "700", color: "#27272a" },
+  verifiedBox: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 8, padding: 8, borderRadius: 8, backgroundColor: "#ecfdf5", borderWidth: 1, borderColor: "#a7f3d0" },
+  verifiedText: { color: "#065f46", fontSize: 12.5, fontWeight: "600" },
+  actions: { flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 6 },
+  cancelBtn: { height: 44, paddingHorizontal: 16, borderRadius: 10, backgroundColor: "#f4f4f5", alignItems: "center", justifyContent: "center" },
+  cancelText: { color: "#27272a", fontSize: 13.5, fontWeight: "700" },
+  submitBtn: { height: 44, paddingHorizontal: 20, borderRadius: 10, backgroundColor: "#dc2626", alignItems: "center", justifyContent: "center" },
+  submitText: { color: "#fff", fontSize: 13.5, fontWeight: "700" },
+});

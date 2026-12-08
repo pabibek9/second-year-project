@@ -1,3 +1,7 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
+import { Platform } from "react-native";
+
 export interface WalletUser {
   id: number;
   firstName: string;
@@ -6,6 +10,7 @@ export interface WalletUser {
   accountNumber: string;
   balance: number;
   accountType: string;
+  createdAt?: string;
   card: {
     last4: string;
     expiry: string;
@@ -21,22 +26,35 @@ export interface WalletTx {
 }
 
 const TOKEN_KEY = "ratopay_session_token";
-const API_BASE = ((import.meta as unknown as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL || "").replace(/\/+$/, "");
 
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+function getApiBase(): string {
+  const envUrl = process.env.EXPO_PUBLIC_API_URL;
+  if (envUrl) return envUrl.replace(/\/+$/, "");
+  if (Platform.OS === "web") {
+    const host = typeof window !== "undefined" ? window.location.hostname : "127.0.0.1";
+    return `http://${host}:4000`;
+  }
+  const hostUri = Constants.expoConfig?.hostUri || "";
+  const lanIp = hostUri.split(":")[0];
+  return lanIp ? `http://${lanIp}:4000` : "http://127.0.0.1:4000";
 }
 
-export function setToken(token: string) {
-  localStorage.setItem(TOKEN_KEY, token);
+export const API_BASE = getApiBase();
+
+export async function getToken(): Promise<string | null> {
+  return AsyncStorage.getItem(TOKEN_KEY);
 }
 
-export function clearToken() {
-  localStorage.removeItem(TOKEN_KEY);
+export async function setToken(token: string): Promise<void> {
+  await AsyncStorage.setItem(TOKEN_KEY, token);
+}
+
+export async function clearToken(): Promise<void> {
+  await AsyncStorage.removeItem(TOKEN_KEY);
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
+  const token = await getToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string> | undefined),
@@ -46,7 +64,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || "Something went wrong");
+    throw new Error(data.error || "Request failed");
   }
   return data as T;
 }
@@ -61,7 +79,7 @@ export async function registerAccount(payload: {
     "/api/auth/register",
     { method: "POST", body: JSON.stringify(payload) }
   );
-  setToken(data.token);
+  await setToken(data.token);
   return data;
 }
 
@@ -70,7 +88,7 @@ export async function loginAccount(email: string, password: string) {
     "/api/auth/login",
     { method: "POST", body: JSON.stringify({ email, password }) }
   );
-  setToken(data.token);
+  await setToken(data.token);
   return data;
 }
 
@@ -81,8 +99,10 @@ export async function fetchSession() {
 export async function logoutAccount() {
   try {
     await request("/api/auth/logout", { method: "POST" });
+  } catch {
+    // ignore network error on logout
   } finally {
-    clearToken();
+    await clearToken();
   }
 }
 

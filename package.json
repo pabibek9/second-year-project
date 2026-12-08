@@ -7,11 +7,12 @@
     "backend"
   ],
   "scripts": {
-    "dev": "concurrently -k -n back,front -c red,cyan \"npm --workspace backend run start\" \"npm --workspace frontend run dev\"",
+    "dev": "concurrently -k -n back,expo -c red,cyan \"npm --workspace backend run start\" \"npm --workspace frontend run start\"",
+    "web": "concurrently -k -n back,web -c red,cyan \"npm --workspace backend run start\" \"npm --workspace frontend run web\"",
     "dev:back": "npm --workspace backend run start",
-    "dev:front": "npm --workspace frontend run dev",
+    "dev:expo": "npm --workspace frontend run start",
     "sql": "node backend/db/query.mjs",
-    "build": "npm --workspace frontend run build"
+    "build": "npm --workspace frontend run build:web"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
